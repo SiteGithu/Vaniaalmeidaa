@@ -601,7 +601,31 @@ footer .logo-img { width: 120px; height: auto; border-radius: 50%; box-shadow: 0
     var slides = [].slice.call(show.querySelectorAll('.slide'));
     var dotsBox = show.querySelector('.dots');
     var interval = parseInt(show.getAttribute('data-interval'), 10) || 6000;
-    var cur = 0, timer = null, held = reduce, visible = false;
+    var cur = 0, timer = null, held = reduce, visible = false, comps = [];
+
+    /* demonstração automática: a barra vai sozinha do "antes" para o "depois" */
+    function setVal(c, v) { c.input.value = v; c.cmp.style.setProperty('--pos', v + '%'); }
+    function stopDemo(c) { cancelAnimationFrame(c.raf); clearTimeout(c.t); }
+    function tween(c, from, to, dur, done) {
+      var t0 = performance.now();
+      (function step(now) {
+        var k = Math.min(1, (now - t0) / dur);
+        var e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        setVal(c, from + (to - from) * e);
+        if (k < 1) c.raf = requestAnimationFrame(step);
+        else if (done) done();
+      })(t0);
+    }
+    function demo(c) {
+      stopDemo(c);
+      if (!c || c.touched || reduce) return;
+      setVal(c, 100); /* começa mostrando só o "antes" */
+      c.t = setTimeout(function () {
+        tween(c, 100, 0, 2600, function () { /* revela o "depois" */
+          c.t = setTimeout(function () { tween(c, 0, 50, 1200); }, 500);
+        });
+      }, 900);
+    }
     dotsBox.style.setProperty('--t', interval + 'ms');
 
     var dots = slides.map(function (_, i) {
@@ -625,6 +649,10 @@ footer .logo-img { width: 120px; height: auto; border-radius: 50%; box-shadow: 0
       dots.forEach(function (b) { b.classList.remove('on'); });
       void dotsBox.offsetWidth; /* reinicia a barrinha de progresso */
       dots[cur].classList.add('on');
+      comps.forEach(function (c, i) {
+        stopDemo(c);
+        if (i === cur && !c.touched && !reduce) { setVal(c, 100); if (visible) demo(c); }
+      });
       schedule();
     }
 
@@ -635,14 +663,19 @@ footer .logo-img { width: 120px; height: auto; border-radius: 50%; box-shadow: 0
     /* slider de comparação */
     show.querySelectorAll('.compare').forEach(function (cmp) {
       var input = cmp.querySelector('input');
-      function setPos() { cmp.style.setProperty('--pos', input.value + '%'); }
-      input.addEventListener('input', setPos);
-      setPos();
+      var c = { cmp: cmp, input: input, touched: false, raf: 0, t: 0 };
+      comps.push(c);
+      input.addEventListener('input', function () {
+        c.touched = true; stopDemo(c);
+        cmp.style.setProperty('--pos', input.value + '%');
+      });
+      cmp.style.setProperty('--pos', input.value + '%');
       function hold() { held = true; schedule(); }
       function release() { if (!reduce) { held = false; schedule(); } }
-      input.addEventListener('pointerdown', hold);
-      input.addEventListener('touchstart', hold, { passive: true });
-      input.addEventListener('focus', hold);
+      function touch() { c.touched = true; stopDemo(c); hold(); }
+      input.addEventListener('pointerdown', touch);
+      input.addEventListener('touchstart', touch, { passive: true });
+      input.addEventListener('focus', touch);
       ['pointerup', 'pointercancel', 'touchend', 'blur', 'change'].forEach(function (ev) {
         input.addEventListener(ev, release);
       });
@@ -652,6 +685,7 @@ footer .logo-img { width: 120px; height: auto; border-radius: 50%; box-shadow: 0
     if ('IntersectionObserver' in window) {
       new IntersectionObserver(function (entries) {
         visible = entries[0].isIntersecting;
+        if (visible && comps[cur]) demo(comps[cur]);
         schedule();
       }, { threshold: 0.35 }).observe(show);
     } else { visible = true; }
